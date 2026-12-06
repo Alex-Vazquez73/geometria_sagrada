@@ -1,0 +1,56 @@
+# ─────────────────────────────────────────────────────────────────────────────
+#  Rosas planetarias · configuración por defecto
+#  Copia este archivo (p. ej. config/mi_config.yaml), cambia lo que quieras y
+#  córrelo con:   python -m rosas todo --config config/mi_config.yaml
+#  Cualquier opción también se puede cambiar desde la línea de comandos.
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Pares a dibujar en `todo`. Formato "planeta-planeta" o la palabra: todos
+pares: [venus-tierra, jupiter-saturno, tierra-marte]
+
+inicio: 2026-01-01          # fecha de la primera línea (AAAA-MM-DD)
+modelo_orbital: kepler      # kepler (elipses reales, JPL) | circular (idealizado)
+
+dibujo:
+  modo: lineas              # lineas | relativa | punto_medio | conjunciones
+  observador: auto          # (modo relativa) auto = la Tierra si está en el par, si no el interior
+  ciclos: 1                 # ciclos completos del par (más ciclos = se ve el giro)
+  anios: null               # o fija la duración en años (ignora 'ciclos')
+  dias_por_linea: 2         # cada cuántos días se traza una línea
+  render: densidad          # densidad (PNG luminoso) | vector (SVG/PDF nítido)
+  tema: nocturno            # nocturno | pergamino | aurora
+  exposicion: 1.0           # brillo del render por densidad
+  halo: 0.35                # resplandor (0 = sin halo)
+  mostrar:
+    orbitas: true
+    conjunciones: true      # estrella de conjunciones encima de la rosa
+    sol: true
+    metricas: true          # fichas numéricas al pie
+
+salida:
+  carpeta: salidas
+  formatos: [png]           # png | svg | pdf (svg/pdf usan render vectorial)
+  dpi: 300
+  px: 2400                  # resolución del lienzo de densidad (lado, en píxeles)
+
+animacion:
+  formato: mp4              # mp4 | gif
+  segundos: 12
+  fps: 30
+  pausa_final: 2.0
+  lado_px: 1080
+  max_segmentos: 4000       # si hay más, se aligera la animación (las fichas no se tocan)
+
+tabla:                      # la "tabla de rosas" 8×8
+  px_por_celda: 420
+  dpi: 220
+
+analisis:
+  petalos: [3, 12]          # especificación principal: de 3 a 12 pétalos
+  metrica: c                # c (fracción de pétalo) | deriva (°/ciclo) | deriva_por_vuelta (°/vuelta del exterior)
+  simulaciones: 200000
+  simulaciones_curva: 40000 # por especificación, en la curva de especificación
+  sigma_perturbacion: 0.05  # modelo A: ruido log-normal de los periodos
+  razon_vecinos: [1.5, 6.5] # modelo B: rango de razones entre planetas vecinos
+  kepler_csv: datos/kepler_confirmados_multiplanetas.csv   # modelo C
+  semilla: 42
