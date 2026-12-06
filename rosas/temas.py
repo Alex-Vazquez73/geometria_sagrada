@@ -15,16 +15,22 @@ TEMAS = {
         fondo="#07080f", texto="#e9e6dc", texto_2="#9a978d", orbita="#ffffff",
         mezcla="aditivo",
         degradado=("plasma", 0.12, 0.97),
+        series=["#338ced", "#e76624", "#00a888"], destacado="#f2d27a", rejilla="#24273a",
+        leyenda_tiempo="de oscuro a claro",
     ),
     "pergamino": dict(
         fondo="#f4efe3", texto="#2a2620", texto_2="#6f675a", orbita="#2a2620",
         mezcla="sustractivo",
         degradado=["#1d3557", "#3b2f63", "#7a2e3b"],
+        series=["#257de0", "#f47230", "#00b894"], destacado="#9c4a1a", rejilla="#e2dccd",
+        leyenda_tiempo="del azul al rojo",
     ),
     "aurora": dict(
         fondo="#020c0c", texto="#e3f2ee", texto_2="#8fb3aa", orbita="#bfe9df",
         mezcla="aditivo",
         degradado=("viridis", 0.25, 1.0),
+        series=["#338ced", "#e76624", "#00a888"], destacado="#ff8fc7", rejilla="#14302b",
+        leyenda_tiempo="de oscuro a claro",
     ),
 }
 

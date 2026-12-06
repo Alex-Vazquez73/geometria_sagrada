@@ -71,10 +71,10 @@ def fraccion_continua(r: float, n: int = 8) -> list[int]:
     """Coeficientes [a0; a1, a2, ...] de la fracción continua de r."""
     a = []
     for _ in range(n):
-        ai = floor(r)
+        ai = floor(r + 1e-9)          # tolerancia al redondeo de punto flotante
         a.append(ai)
         f = r - ai
-        if f < 1e-12:
+        if abs(f) < 1e-9:
             break
         r = 1.0 / f
     return a
@@ -100,4 +100,41 @@ def c_vectorizado(x: np.ndarray, k_min: int = 3, k_max: int = 12, q_min: int = 1
         prim = np.gcd(k, q.astype(np.int64)) == 1
         c = np.where((q >= q_min) & prim, k * np.abs(kx - q), np.inf)
         best = np.minimum(best, c)
+    return best
+
+
+METRICAS = {
+    "c": "índice de cierre c (fracción de pétalo que gira por ciclo)",
+    "deriva": "giro de la figura por ciclo (grados)",
+    "deriva_por_vuelta": "giro de la figura por cada vuelta del planeta exterior (grados)",
+}
+
+
+def metrica_vectorizada(T_i: np.ndarray, T_e: np.ndarray, k_min: int = 3, k_max: int = 12,
+                        metrica: str = "c", q_min: int = 1) -> np.ndarray:
+    """Mejor valor (mínimo) de la métrica elegida para muchos pares a la vez.
+
+    T_i, T_e: arreglos del mismo tamaño (periodos interior/exterior, en días).
+    Devuelve np.inf donde no hay ningún ciclo válido dentro del presupuesto.
+    """
+    T_i = np.asarray(T_i, dtype=float); T_e = np.asarray(T_e, dtype=float)
+    x = T_i / (T_e - T_i)
+    S = T_i * T_e / (T_e - T_i)  # periodo sinódico [días]
+    best = np.full(np.broadcast(T_i, T_e).shape, np.inf)
+    for k in range(k_min, k_max + 1):
+        kx = k * x
+        q = np.rint(kx)
+        d = np.abs(kx - q)
+        ok = (q >= q_min) & (np.gcd(k, q.astype(np.int64)) == 1)
+        if metrica == "c":
+            m = k * d
+        elif metrica == "deriva":
+            m = 360.0 * d
+        elif metrica == "deriva_por_vuelta":
+            # giro por vuelta del exterior: no depende de la escala de tiempo, así que
+            # compara igual al Sistema Solar con sistemas de Kepler (periodos de días)
+            m = 360.0 * d / np.maximum(q, 1)
+        else:
+            raise ValueError(f"métrica desconocida: {metrica}")
+        best = np.minimum(best, np.where(ok, m, np.inf))
     return best

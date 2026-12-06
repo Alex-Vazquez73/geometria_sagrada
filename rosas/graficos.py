@@ -1,11 +1,20 @@
-"""Dibujo de rosas planetarias.
+"""Geometría y render de las rosas planetarias.
 
-Render 'densidad': cada línea entre planetas se muestrea a paso constante y se
-acumula en un histograma 2D (como un datashader casero). La acumulación se
-comprime con un mapeo logarítmico y se le añade un halo (bloom). Resultado:
-imágenes luminosas de alta resolución en las que se ve dónde se superponen
-miles de líneas.
-Render 'lineas': LineCollection vectorial, ideal para SVG/PDF.
+Cuatro modos de dibujo, todos reducidos a una lista de segmentos A→B:
+
+  lineas       la línea entre los dos planetas cada N días (la rosa clásica)
+  relativa     la trayectoria de un planeta visto desde el otro (p. ej. Venus
+               visto desde la Tierra: los 5 bucles retrógrados)
+  punto_medio  la curva que describe el punto medio de esa línea
+  conjunciones el polígono estrellado de las conjunciones, ciclo tras ciclo
+
+Dos formas de render:
+
+  densidad  cada segmento se muestrea a paso constante y se acumula en un
+            histograma 2D (la idea de datashader). La acumulación se comprime
+            con un mapeo logarítmico y se le añade un halo: parece una foto de
+            larga exposición. Ideal para PNG de alta resolución.
+  vector    LineCollection de matplotlib: líneas nítidas para SVG/PDF.
 """
 from __future__ import annotations
 
@@ -17,57 +26,108 @@ from matplotlib.collections import LineCollection
 
 try:
     from scipy.ndimage import gaussian_filter
-except ImportError:  # el halo es opcional
+except ImportError:  # sin scipy no hay halo ni suavizado, pero todo funciona
     gaussian_filter = None
 
 from .efemerides import PLANETAS, posiciones, fecha_a_jd
-from .temas import tema, FUENTES
+from .temas import FUENTES
 
 plt.rcParams["font.family"] = FUENTES
+plt.rcParams["svg.fonttype"] = "none"
+
+MODOS = ("lineas", "relativa", "punto_medio", "conjunciones")
 
 
-# ---------------------------------------------------------------- geometría
-def segmentos(interior: str, exterior: str, inicio: str, anios: float, n_lineas: int,
-              modelo: str = "kepler"):
-    """Extremos de las líneas interior→exterior y sus tiempos (JD)."""
+# ──────────────────────────────────────────────────────────────── geometría
+def tiempos(inicio: str, anios: float, paso_dias: float) -> np.ndarray:
     jd0 = fecha_a_jd(inicio)
-    jd = jd0 + np.linspace(0.0, anios * 365.25, n_lineas)
-    A = posiciones(interior, jd, modelo)[:, :2]
-    B = posiciones(exterior, jd, modelo)[:, :2]
-    return A, B, jd
+    n = max(2, int(anios * 365.25 / paso_dias) + 1)
+    return jd0 + np.linspace(0.0, anios * 365.25, n)
 
 
-def conjunciones(interior: str, exterior: str, jd: np.ndarray, modelo: str = "kepler"):
-    """Instantes (aprox.) de conjunción heliocéntrica dentro de la ventana jd."""
-    t = np.linspace(jd[0], jd[-1], max(4000, 40 * len(jd)))
+def conjunciones(interior: str, exterior: str, jd: np.ndarray, modelo: str = "kepler") -> np.ndarray:
+    """Instantes de conjunción heliocéntrica (misma longitud) dentro de la ventana jd."""
+    n = int(max(4000, 40 * (jd[-1] - jd[0]) / PLANETAS[interior].periodo_dias))
+    t = np.linspace(jd[0], jd[-1], n)
     A = posiciones(interior, t, modelo)
     B = posiciones(exterior, t, modelo)
     dif = np.unwrap(np.arctan2(A[:, 1], A[:, 0]) - np.arctan2(B[:, 1], B[:, 0]))
     vueltas = np.floor(dif / (2 * np.pi))
     idx = np.nonzero(np.diff(vueltas) != 0)[0]
-    return t[idx]
+    # refinamiento lineal entre las dos muestras que encierran el cruce
+    d0, d1 = dif[idx] - 2 * np.pi * vueltas[idx + 1], dif[idx + 1] - 2 * np.pi * vueltas[idx + 1]
+    f = np.where(d1 != d0, -d0 / (d1 - d0), 0.5)
+    return t[idx] + f * (t[idx + 1] - t[idx])
 
 
-# ---------------------------------------------------------------- render
+def geometria(modo: str, interior: str, exterior: str, inicio: str, anios: float,
+              dias_por_linea: float = 2.0, modelo: str = "kepler", observador: str = "auto",
+              k: int | None = None) -> dict:
+    """Devuelve dict con segmentos A, B (n×2), tiempo de cada segmento (0–1) y extras."""
+    if modo not in MODOS:
+        raise ValueError(f"modo '{modo}' no existe; usa uno de {MODOS}")
+    if modo == "lineas":
+        jd = tiempos(inicio, anios, dias_por_linea)
+        A = posiciones(interior, jd, modelo)[:, :2]
+        B = posiciones(exterior, jd, modelo)[:, :2]
+        return dict(A=A, B=B, s=np.linspace(0, 1, len(jd)), jd=jd, puntos=(A, B))
+
+    if modo in ("relativa", "punto_medio"):
+        paso = min(dias_por_linea, PLANETAS[interior].periodo_dias / 200)  # curva suave
+        jd = tiempos(inicio, anios, paso)
+        A = posiciones(interior, jd, modelo)[:, :2]
+        B = posiciones(exterior, jd, modelo)[:, :2]
+        if modo == "relativa":
+            if observador == "auto":
+                observador = "tierra" if "tierra" in (interior, exterior) else interior
+            P = (A - B) if observador == exterior else (B - A)
+            centro = PLANETAS[observador].nombre
+        else:
+            P = (A + B) / 2
+            centro = None
+        return dict(A=P[:-1], B=P[1:], s=np.linspace(0, 1, len(P) - 1), jd=jd[:-1],
+                    curva=P, observador=centro)
+
+    # conjunciones: polígono estrellado, coloreado ciclo a ciclo
+    jd = tiempos(inicio, anios, max(1.0, dias_por_linea))
+    tc = conjunciones(interior, exterior, jd, modelo)
+    Pc = posiciones(interior, tc, modelo)[:, :2]
+    return dict(A=Pc[:-1], B=Pc[1:], s=np.linspace(0, 1, max(1, len(Pc) - 1)), jd=tc[:-1],
+                vertices=Pc)
+
+
+# ──────────────────────────────────────────────────────────────── render
 def acumular(A, B, colores, extent, px, ds_px=0.5):
-    """Rasteriza segmentos A→B en un acumulador RGB + conteo."""
-    (x0, x1, y0, y1) = extent
+    """Rasteriza segmentos A→B: devuelve conteo (px×px) y color acumulado (px×px×3)."""
+    x0, x1, y0, y1 = extent
     escala = px / (x1 - x0)
-    L = np.hypot(*(B - A).T) * escala                  # longitud en píxeles
-    n = np.maximum(2, np.ceil(L / ds_px).astype(int))
-    idx = np.repeat(np.arange(len(A)), n)
-    inicio = np.repeat(np.cumsum(n) - n, n)
-    s = (np.arange(n.sum()) - inicio + 0.5) / n[idx]
-    P = A[idx] + s[:, None] * (B - A)[idx]
+    L = np.hypot(*(B - A).T) * escala
+    n = np.maximum(2, np.ceil(L / ds_px).astype(np.int64))
+    cnt = np.zeros((px, px)); rgb = np.zeros((px, px, 3))
     bins = [np.linspace(x0, x1, px + 1), np.linspace(y0, y1, px + 1)]
-    cnt, _, _ = np.histogram2d(P[:, 0], P[:, 1], bins=bins)
-    rgb = np.stack([np.histogram2d(P[:, 0], P[:, 1], bins=bins, weights=colores[idx, i])[0]
-                    for i in range(3)], axis=-1)
+    # por bloques para no agotar la memoria con millones de puntos
+    bloque = 2_000_000
+    cortes = np.searchsorted(np.cumsum(n), np.arange(bloque, n.sum() + bloque, bloque))
+    ini = 0
+    for fin in np.unique(np.append(cortes, len(A))):
+        if fin <= ini:
+            continue
+        nn = n[ini:fin]
+        idx = np.repeat(np.arange(ini, fin), nn)
+        base = np.repeat(np.cumsum(nn) - nn, nn)
+        s = (np.arange(nn.sum()) - base + 0.5) / n[idx]
+        P = A[idx] + s[:, None] * (B - A)[idx]
+        cnt += np.histogram2d(P[:, 0], P[:, 1], bins=bins)[0]
+        for c in range(3):
+            rgb[..., c] += np.histogram2d(P[:, 0], P[:, 1], bins=bins, weights=colores[idx, c])[0]
+        ini = fin
     return cnt.T[::-1], rgb.transpose(1, 0, 2)[::-1]
 
 
-def tonemap(cnt, rgb, t, exposicion=1.0, gamma=0.85, halo=0.35, sigma_halo=6.0, suavizado=0.6):
-    """Acumulación → imagen RGB final según el tema (aditivo o sustractivo)."""
+def tonemap(cnt, rgb, t, exposicion=1.0, gamma=0.85, halo=0.35, sigma_halo=None, suavizado=0.6):
+    """Acumulación → imagen RGB final según el tema (luz aditiva o tinta sobre papel)."""
+    px = cnt.shape[0]
+    sigma_halo = sigma_halo if sigma_halo is not None else px / 400
     if gaussian_filter is not None and suavizado > 0:
         cnt = gaussian_filter(cnt, suavizado)
         rgb = np.stack([gaussian_filter(rgb[..., i], suavizado) for i in range(3)], -1)
@@ -80,22 +140,31 @@ def tonemap(cnt, rgb, t, exposicion=1.0, gamma=0.85, halo=0.35, sigma_halo=6.0, 
     fondo = np.array(t["fondo_rgb"])
     if t["mezcla"] == "aditivo":
         img = fondo + luz
-    else:  # tinta sobre papel
-        tinta = np.clip(luz, 0, 1)
-        img = fondo * (1 - v[..., None] * 0.92) + tinta * 0.92 * v[..., None] * 0.35
+    else:  # tinta: oscurece el papel hacia el color de la tinta
+        a = np.clip(v * 0.95, 0, 1)[..., None]
+        img = fondo * (1 - a) + np.clip(color, 0, 1) * a
     return np.clip(img, 0, 1)
 
 
-def imagen_rosa(interior, exterior, inicio, anios, n_lineas, px=1600, modelo="kepler",
-                nombre_tema="nocturno", margen=1.06, **tm):
-    """Devuelve (imagen RGB, extent, A, B, jd) para un par."""
-    t = tema(nombre_tema)
-    A, B, jd = segmentos(interior, exterior, inicio, anios, n_lineas, modelo)
+def extension(A, B, margen=1.06):
     R = margen * max(np.abs(np.vstack([A, B])).max(), 1e-3)
-    extent = (-R, R, -R, R)
-    colores = t["cmap"](np.linspace(0, 1, len(A)))[:, :3]
-    cnt, rgb = acumular(A, B, colores, extent, px)
-    return tonemap(cnt, rgb, t, **tm), extent, A, B, jd
+    return (-R, R, -R, R)
+
+
+def imagen_densidad(geo: dict, t: dict, px: int, extent=None, exposicion=1.0, halo=0.35, **kw):
+    extent = extent or extension(geo["A"], geo["B"])
+    colores = t["cmap"](geo["s"])[:, :3]
+    cnt, rgb = acumular(geo["A"], geo["B"], colores, extent, px)
+    return tonemap(cnt, rgb, t, exposicion=exposicion, halo=halo, **kw), extent
+
+
+def lineas_vectoriales(ax, geo: dict, t: dict, lw=None, alpha=None):
+    n = len(geo["A"])
+    lw = lw if lw is not None else float(np.clip(60 / np.sqrt(n), 0.15, 1.2))
+    alpha = alpha if alpha is not None else float(np.clip(25 / np.sqrt(n), 0.12, 0.9))
+    segs = np.stack([geo["A"], geo["B"]], axis=1)
+    ax.add_collection(LineCollection(segs, colors=t["cmap"](geo["s"]), linewidths=lw,
+                                     alpha=alpha, capstyle="round", zorder=2))
 
 
 def dibujar_orbitas(ax, claves, inicio, color, alpha=0.18, lw=0.6, modelo="kepler"):
@@ -104,9 +173,3 @@ def dibujar_orbitas(ax, claves, inicio, color, alpha=0.18, lw=0.6, modelo="keple
         jd = fecha_a_jd(inicio) + np.linspace(0, T, 721)
         P = posiciones(k, jd, modelo)
         ax.plot(P[:, 0], P[:, 1], color=color, alpha=alpha, lw=lw, zorder=3)
-
-
-def lineas_vectoriales(ax, A, B, cmap, lw=0.35, alpha=0.35):
-    segs = np.stack([A, B], axis=1)
-    lc = LineCollection(segs, colors=cmap(np.linspace(0, 1, len(A))), linewidths=lw, alpha=alpha)
-    ax.add_collection(lc)

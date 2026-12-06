@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rosas-planetarias"
+version = "1.0.0"
+description = "Dibujo y análisis estadístico del cierre de las figuras que trazan pares de planetas alrededor del Sol."
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{ name = "Alejandro Vázquez" }]
+keywords = ["astronomía", "geometría sagrada", "visualización", "estadística", "planetas"]
+dependencies = [
+    "numpy>=1.26",
+    "matplotlib>=3.8",
+    "scipy>=1.11",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+
+[project.scripts]
+rosas = "rosas.cli:main"
+
+[project.urls]
+Repositorio = "https://github.com/Alex-Vazquez73/geometria_sagrada"
+
+# El paquete lee config/ y datos/ desde la raíz del repositorio:
+# instálalo en modo editable (pip install -e .) desde un clon.
+[tool.setuptools]
+packages = ["rosas"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
