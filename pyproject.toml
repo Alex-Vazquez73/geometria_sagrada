@@ -8,7 +8,8 @@ version = "1.0.0"
 description = "Dibujo y análisis estadístico del cierre de las figuras que trazan pares de planetas alrededor del Sol."
 readme = "README.md"
 requires-python = ">=3.10"
-authors = [{ name = "Alejandro Vázquez" }]
+license = { text = "MIT" }
+authors = [{ name = "Alex-Vazquez73" }]
 keywords = ["astronomía", "geometría sagrada", "visualización", "estadística", "planetas"]
 dependencies = [
     "numpy>=1.26",

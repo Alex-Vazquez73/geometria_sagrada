@@ -119,3 +119,7 @@ python -m pytest -q
 - Elementos orbitales: JPL Solar System Dynamics, [*Approximate Positions of the Planets*](https://ssd.jpl.nasa.gov/planets/approx_pos.html), Tabla 1 (válida 1800–2050).
 - Exoplanetas: tabla KOI acumulada de Kepler, planetas confirmados, [NASA Exoplanet Archive](https://exoplanetarchive.ipac.caltech.edu/).
 - Las demás referencias están en [`docs/informe.md`](docs/informe.md#fuentes).
+
+## Licencia
+
+[MIT](LICENSE). Puedes usar, modificar y redistribuir el código citando la fuente.
